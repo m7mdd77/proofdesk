@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: proofdesk
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: MODE
+        value: mock
+      - key: MOCK_SPEED
+        value: "90"

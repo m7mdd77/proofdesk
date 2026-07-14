@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ProofDesk — Trustless In-Play Trading Desk</title>
+<style>
+  :root {
+    --bg: #0a0e14; --panel: #10161f; --panel2: #151d29; --border: #1e2a3a;
+    --text: #d8e2ef; --dim: #6b7c93; --green: #2fd47a; --red: #ff5c6c;
+    --amber: #ffb454; --blue: #59b7ff; --purple: #b98aff;
+    --mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 13px; }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+    border-bottom: 1px solid var(--border); background: var(--panel);
+    position: sticky; top: 0; z-index: 5;
+  }
+  header h1 { font-size: 16px; letter-spacing: 1px; }
+  header h1 span { color: var(--green); }
+  .badge {
+    font-size: 11px; padding: 3px 10px; border-radius: 20px;
+    border: 1px solid var(--border); color: var(--dim);
+  }
+  .badge.live { color: var(--green); border-color: var(--green); }
+  #bankroll-chip { margin-left: auto; text-align: right; }
+  #bankroll-chip .big { font-size: 18px; font-weight: 700; }
+  .grid {
+    display: grid; gap: 12px; padding: 12px 20px;
+    grid-template-columns: 1.25fr 1fr 1fr;
+    grid-template-areas: "matches markets pnl" "signals positions positions" "settle settle settle";
+  }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; grid-template-areas: "matches" "markets" "pnl" "signals" "positions" "settle"; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .panel h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: var(--dim);
+    padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel2);
+    display: flex; justify-content: space-between;
+  }
+  .panel .body { padding: 10px 14px; max-height: 320px; overflow-y: auto; }
+  #panel-matches { grid-area: matches; } #panel-markets { grid-area: markets; }
+  #panel-pnl { grid-area: pnl; } #panel-signals { grid-area: signals; }
+  #panel-positions { grid-area: positions; } #panel-settle { grid-area: settle; }
+  table { width: 100%; border-collapse: collapse; }
+  th { font-size: 10px; text-transform: uppercase; color: var(--dim); text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  td { padding: 5px 6px; border-bottom: 1px solid rgba(30,42,58,.5); white-space: nowrap; }
+  .match-card { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--panel2); }
+  .match-card .teams { display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; }
+  .match-card .score { color: var(--amber); font-size: 18px; }
+  .match-card .meta { color: var(--dim); font-size: 11px; margin-top: 4px; display: flex; gap: 12px; }
+  .phase { color: var(--blue); }
+  .probbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .probbar div:nth-child(1) { background: var(--green); }
+  .probbar div:nth-child(2) { background: var(--dim); }
+  .probbar div:nth-child(3) { background: var(--red); }
+  .pos { color: var(--green); } .neg { color: var(--red); } .dim { color: var(--dim); }
+  .edge-pos { color: var(--green); font-weight: 700; }
+  .sig { padding: 6px 8px; border-left: 3px solid var(--border); margin-bottom: 6px; background: var(--panel2); border-radius: 0 4px 4px 0; }
+  .sig.VALUE { border-left-color: var(--green); }
+  .sig.SHARP_MOVE { border-left-color: var(--amber); }
+  .sig .t { color: var(--dim); font-size: 10px; }
+  .settle-card {
+    border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px;
+    background: linear-gradient(90deg, rgba(47,212,122,0.06), transparent); display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+  }
+  .settle-card.lost { background: linear-gradient(90deg, rgba(255,92,108,0.06), transparent); }
+  .proofchip {
+    font-size: 10px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--purple); color: var(--purple);
+  }
+  .wl { font-weight: 800; font-size: 14px; }
+  #pnl-canvas { width: 100%; height: 200px; }
+  .stat-row { display: flex; justify-content: space-between; padding: 4px 0; }
+  .stat-row .k { color: var(--dim); }
+  ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PROOF<span>DESK</span></h1>
+  <span class="badge" id="mode-badge">mode: —</span>
+  <span class="badge" id="odds-badge">odds: —</span>
+  <span class="badge" id="scores-badge">scores: —</span>
+  <span class="badge">settlement: validateStatV2 · Solana</span>
+  <div id="bankroll-chip">
+    <div class="big" id="bankroll">—</div>
+    <div class="dim" id="pnl-line">realised PnL —</div>
+  </div>
+</header>
+
+<div class="grid">
+  <div class="panel" id="panel-matches">
+    <h2>Live Matches <span id="match-count"></span></h2>
+    <div class="body" id="matches"></div>
+  </div>
+
+  <div class="panel" id="panel-markets">
+    <h2>Market vs Model</h2>
+    <div class="body">
+      <table>
+        <thead><tr><th>Market</th><th>Side</th><th>Odds</th><th>Mkt%</th><th>Model%</th><th>Edge</th></tr></thead>
+        <tbody id="markets"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel" id="panel-pnl">
+    <h2>Desk</h2>
+    <div class="body">
+      <div class="stat-row"><span class="k">Bankroll</span><span id="s-bankroll">—</span></div>
+      <div class="stat-row"><span class="k">Open stake</span><span id="s-openstake">—</span></div>
+      <div class="stat-row"><span class="k">Open positions</span><span id="s-open">—</span></div>
+      <div class="stat-row"><span class="k">Settled (W/L)</span><span id="s-settled">—</span></div>
+      <div class="stat-row"><span class="k">Realised PnL</span><span id="s-pnl">—</span></div>
+      <canvas id="pnl-canvas"></canvas>
+    </div>
+  </div>
+
+  <div class="panel" id="panel-signals">
+    <h2>Agent Signals</h2>
+    <div class="body" id="signals"></div>
+  </div>
+
+  <div class="panel" id="panel-positions">
+    <h2>Positions</h2>
+    <div class="body">
+      <table>
+        <thead><tr><th>Match</th><th>Market</th><th>Side</th><th>Stake</th><th>Odds</th><th>Edge</th><th>Entry state</th><th>Status</th><th>PnL</th></tr></thead>
+        <tbody id="positions"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel" id="panel-settle">
+    <h2>Trustless Settlement — Merkle proofs verified against Solana</h2>
+    <div class="body" id="settlements"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { matches: new Map(), quotes: new Map(), positions: new Map(), signals: [], settlements: [], summary: null, bankrollSeries: [] };
+
+function fmt(n, d=2) { return n === undefined || n === null ? "—" : Number(n).toFixed(d); }
+function pct(p) { return p === undefined ? "—" : (p*100).toFixed(1) + "%"; }
+function ts(t) { return new Date(t).toLocaleTimeString(); }
+
+function renderMatches() {
+  const el = $("matches");
+  const ms = [...state.matches.values()].sort((a,b)=>b.lastTs-a.lastTs).slice(0,8);
+  $("match-count").textContent = ms.length ? `(${ms.length})` : "";
+  el.innerHTML = ms.map(m => {
+    const model = m.model;
+    const bar = model ? `<div class="probbar" title="model H/D/A">
+      <div style="width:${model.home*100}%"></div><div style="width:${model.draw*100}%"></div><div style="width:${model.away*100}%"></div>
+    </div>` : "";
+    const clock = m.clockSeconds !== undefined ? Math.floor(m.clockSeconds/60) + "'" : "";
+    return `<div class="match-card">
+      <div class="teams"><span>${m.home ?? "Home"} </span><span class="score">${m.goalsHome}–${m.goalsAway}</span><span> ${m.away ?? "Away"}</span></div>
+      <div class="meta"><span class="phase">${m.phase}</span><span>${clock}</span><span>corners ${m.cornersHome}-${m.cornersAway}</span><span class="dim">#${m.fixtureId} seq ${m.lastSeq}</span></div>
+      ${bar}
+    </div>`;
+  }).join("") || '<div class="dim">waiting for scores stream…</div>';
+}
+
+function renderMarkets() {
+  const rows = [];
+  for (const q of state.quotes.values()) {
+    const m = state.matches.get(q.fixtureId);
+    if (m && (m.finalised || m.phase === "FINALISED")) continue;
+    const model = m && m.model;
+    for (let i=0;i<q.outcomes.length;i++) {
+      let modelP;
+      if (model) {
+        if (q.market === "1X2") modelP = [model.home, model.draw, model.away][i];
+        else if (q.market === "OU" && q.line !== undefined && model.over) {
+          const over = model.over[q.line.toFixed(1)];
+          if (over !== undefined) modelP = q.outcomes[i].toLowerCase().startsWith("over") ? over : 1-over;
+        }
+      }
+      const edge = modelP !== undefined ? modelP - q.impliedProbs[i] : undefined;
+      rows.push({ name: (m && m.name) || q.fixtureId, market: q.market + (q.line?(" "+q.line):""), side: q.outcomes[i],
+        odds: q.decimalOdds[i], mkt: q.impliedProbs[i], model: modelP, edge, ts: q.ts });
+    }
+  }
+  rows.sort((a,b)=> (b.edge??-9) - (a.edge??-9));
+  $("markets").innerHTML = rows.slice(0,18).map(r => `<tr>
+    <td>${r.name} <span class="dim">${r.market}</span></td><td>${r.side}</td>
+    <td>${fmt(r.odds)}</td><td>${pct(r.mkt)}</td><td>${pct(r.model)}</td>
+    <td class="${r.edge>0.02?"edge-pos":r.edge<-0.02?"neg":"dim"}">${r.edge===undefined?"—":(r.edge>0?"+":"")+(r.edge*100).toFixed(1)+"pp"}</td>
+  </tr>`).join("");
+}
+
+function renderSummary() {
+  const s = state.summary; if (!s) return;
+  $("bankroll").textContent = fmt(s.bankroll);
+  $("bankroll").className = "big " + (s.bankroll >= s.startingBankroll ? "pos":"neg");
+  $("pnl-line").textContent = `realised PnL ${s.realisedPnl>=0?"+":""}${fmt(s.realisedPnl)}`;
+  $("s-bankroll").textContent = fmt(s.bankroll);
+  $("s-openstake").textContent = fmt(s.openStake);
+  $("s-open").textContent = s.openPositions;
+  $("s-settled").textContent = `${s.settled} (${s.won}W / ${s.lost}L)`;
+  $("s-pnl").innerHTML = `<span class="${s.realisedPnl>=0?"pos":"neg"}">${s.realisedPnl>=0?"+":""}${fmt(s.realisedPnl)}</span>`;
+  const equity = s.bankroll + s.openStake;
+  const last = state.bankrollSeries[state.bankrollSeries.length-1];
+  if (!last || Math.abs(last.v - equity) > 0.005) state.bankrollSeries.push({ t: Date.now(), v: equity });
+  drawPnl();
+}
+
+function drawPnl() {
+  const c = $("pnl-canvas"); const ctx = c.getContext("2d");
+  const W = c.width = c.clientWidth * 2, H = c.height = 400;
+  ctx.clearRect(0,0,W,H);
+  const pts = state.bankrollSeries; if (pts.length < 2) return;
+  const vs = pts.map(p=>p.v); const min = Math.min(...vs)*0.999, max = Math.max(...vs)*1.001;
+  const start = pts[0].v;
+  ctx.beginPath();
+  pts.forEach((p,i)=>{ const x = i/(pts.length-1)*W; const y = H - (p.v-min)/(max-min||1)*H;
+    i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+  ctx.strokeStyle = vs[vs.length-1] >= start ? "#2fd47a" : "#ff5c6c";
+  ctx.lineWidth = 3; ctx.stroke();
+  const y0 = H - (start-min)/(max-min||1)*H;
+  ctx.setLineDash([6,6]); ctx.beginPath(); ctx.moveTo(0,y0); ctx.lineTo(W,y0);
+  ctx.strokeStyle = "#6b7c93"; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+}
+
+function renderSignals() {
+  $("signals").innerHTML = state.signals.slice(-30).reverse().map(s => `
+    <div class="sig ${s.kind}">
+      <div class="t">${ts(s.ts)} · ${s.kind}</div>
+      <div><b>${s.matchName ?? s.fixtureId}</b> ${s.market} ${s.side ?? ""}</div>
+      <div class="dim">${s.detail}</div>
+    </div>`).join("") || '<div class="dim">no signals yet…</div>';
+}
+
+function renderPositions() {
+  const ps = [...state.positions.values()].sort((a,b)=>b.openedTs-a.openedTs);
+  $("positions").innerHTML = ps.slice(0,30).map(p => `<tr>
+    <td>${p.matchName ?? p.fixtureId}</td><td>${p.market}${p.line?(" "+p.line):""}</td><td>${p.side}</td>
+    <td>${fmt(p.stake)}</td><td>${fmt(p.odds)}</td>
+    <td class="edge-pos">+${(p.edge*100).toFixed(1)}pp</td>
+    <td class="dim">${p.gameStateAtEntry}</td>
+    <td class="${p.status==="WON"?"pos":p.status==="LOST"?"neg":"dim"}">${p.status}${p.proof?' <span class="proofchip">PROOF</span>':""}</td>
+    <td class="${(p.pnl??0)>=0?"pos":"neg"}">${p.pnl===undefined?"—":(p.pnl>=0?"+":"")+fmt(p.pnl)}</td>
+  </tr>`).join("");
+}
+
+function renderSettlements() {
+  $("settlements").innerHTML = state.settlements.slice(-12).reverse().map(e => `
+    <div class="settle-card ${e.won?"":"lost"}">
+      <span class="wl ${e.won?"pos":"neg"}">${e.won?"WON":"LOST"}</span>
+      <span><b>${e.matchName ?? e.fixtureId}</b> ${e.market} ${e.side} — proven final <b>${e.provenScore}</b></span>
+      <span class="${e.pnl>=0?"pos":"neg"}">${e.pnl>=0?"+":""}${fmt(e.pnl)}</span>
+      <span class="proofchip" title="${e.verification.detail}">${e.verification.method}</span>
+      <span class="dim">seq ${e.proofSeq} · statKeys [1,2] · PDA ${String(e.verification.dailyScoresPda).slice(0,10)}…</span>
+    </div>`).join("") || '<div class="dim">settlements appear here when a match finalises — every one backed by a Merkle proof checked against the on-chain daily_scores_roots.</div>';
+}
+
+function handle(ev) {
+  if (ev.type === "match") { const prev = state.matches.get(ev.match.fixtureId) || {}; state.matches.set(ev.match.fixtureId, {...prev, ...ev.match}); renderMatches(); }
+  else if (ev.type === "quote") { state.quotes.set(`${ev.quote.fixtureId}:${ev.quote.market}:${ev.quote.line??""}`, ev.quote); renderMarkets(); }
+  else if (ev.type === "signal") { state.signals.push(ev.signal); if (ev.signal.position) state.positions.set(ev.signal.position.id, ev.signal.position); renderSignals(); renderPositions(); refreshSummary(); }
+  else if (ev.type === "settlement") { state.settlements.push(ev.settlement); renderSettlements(); refreshSummary(); refreshState(); }
+  else if (ev.type === "stream") { $(ev.stream+"-badge").textContent = `${ev.stream}: ${ev.status}`; $(ev.stream+"-badge").className = "badge " + (ev.status==="open"?"live":""); }
+}
+
+async function refreshState() {
+  const r = await fetch("/api/state"); const s = await r.json();
+  $("mode-badge").textContent = "mode: " + s.mode;
+  s.matches.forEach(m => state.matches.set(m.fixtureId, m));
+  s.quotes.forEach(q => state.quotes.set(`${q.fixtureId}:${q.market}:${q.line??""}`, q));
+  s.positions.forEach(p => state.positions.set(p.id, p));
+  state.summary = s.summary;
+  s.events.forEach(e => { if (e.type==="signal" && !state.signals.includes(e.signal)) {} });
+  renderMatches(); renderMarkets(); renderPositions(); renderSummary(); renderSettlements();
+}
+
+async function refreshSummary() {
+  const r = await fetch("/api/state"); const s = await r.json();
+  state.summary = s.summary;
+  s.positions.forEach(p => state.positions.set(p.id, p));
+  renderSummary(); renderPositions();
+}
+
+function connectWs() {
+  const ws = new WebSocket((location.protocol==="https:"?"wss://":"ws://") + location.host + "/ws");
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connectWs, 2000);
+}
+
+refreshState().then(() => { connectWs(); setInterval(refreshState, 10000); setInterval(renderMatches, 3000); });
+</script>
+</body>
+</html>
